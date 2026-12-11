@@ -51,6 +51,10 @@ ul { margin: 0; padding: 0; list-style: none; }
 .search { display: flex; align-items: center; height: 42px; padding: 0 16px; border-radius: 999px; background: var(--field); flex: 0 1 420px; min-width: 0; }
 .search.wide { flex: none; height: 40px; }
 .search input { width: 100%; border: 0; background: none; outline: none; }
+/* On the page itself the field would melt into the light background, so it looks like the tabs above it. */
+.head .search { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); transition: border-color .15s; }
+:root[data-theme="dark"] .head .search { background: rgba(255,255,255,.08); }
+.head .search:focus-within { border-color: var(--accent); }
 input::placeholder { color: var(--muted); }
 .head .btn { height: 42px; border-radius: 999px; }
 .contact { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
@@ -145,6 +149,7 @@ input::placeholder { color: var(--muted); }
 .choice { padding: 22px 18px; border-radius: 18px; background: var(--field); text-align: left; transition: transform .18s; }
 .choice:hover { transform: translateY(-2px); }
 .choice strong { display: block; margin-bottom: 3px; font-weight: 620; }
+.choice.wide { grid-column: 1 / -1; }
 .foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #docker-body, #edit-form { display: flex; flex-direction: column; gap: 14px; }
 .message { padding: 28px 22px; border-radius: 18px; background: var(--field); text-align: center; }
@@ -195,6 +200,10 @@ input::placeholder { color: var(--muted); }
 .tile .health { position: absolute; top: 14px; right: calc(50% - 46px); width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid var(--bg); background: var(--muted); opacity: 0; transition: opacity .2s; }
 .tile .health.up { background: var(--ok); opacity: 1; }
 .tile .health.down { background: var(--danger); opacity: 1; }
+.down-filter { display: inline-flex; align-items: center; gap: 8px; }
+.down-filter::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
+.down-filter[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--danger); }
+.notice .btn + .btn { margin-left: -8px; }
 .tile .mark { position: absolute; top: 10px; left: 10px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); background: var(--raised); }
 .tile[aria-pressed="true"] { background: var(--soft); }
 .tile[aria-pressed="true"] .mark { border-color: var(--accent); background: var(--accent) radial-gradient(circle, #fff 0 3px, transparent 3.5px); }

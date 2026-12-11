@@ -32,6 +32,9 @@
   let dragKey = null;
   let moves = [];
   let bulkDraft = null;
+  let fresh = [];
+  let downOnly = false;
+  let found = [];
 
   /* Text */
 
@@ -206,15 +209,21 @@
   function renderApps() {
     renderSaveBar();
     renderBulkBar();
+    renderFresh();
+    const downCount = state.apps.filter((app) => health[app.key] === false).length;
+    if (!downCount) downOnly = false;
+    $("down-filter").hidden = !downCount;
+    $("down-filter").textContent = t("apps.downFilter", { n: downCount });
+    $("down-filter").setAttribute("aria-pressed", String(downOnly));
     const query = $("search").value.trim().toLowerCase();
-    const apps = state.apps.filter((app) => app.name.toLowerCase().includes(query));
+    const apps = state.apps.filter((app) => app.name.toLowerCase().includes(query) && (!downOnly || health[app.key] === false));
     const list = $("apps");
     list.replaceChildren();
     $("empty").hidden = state.apps.length > 0;
     $("no-results").hidden = !(state.apps.length && !apps.length);
     $("select").hidden = !state.apps.length;
     // Moving tiles only makes sense with the whole list in view.
-    const canMove = !selecting && !query && state.apps.length > 1;
+    const canMove = !selecting && !query && !downOnly && state.apps.length > 1;
     apps.forEach((app) => {
       const image = el("img", { alt: "" });
       iconFor(app, image);
@@ -303,12 +312,23 @@
     if (tile) tile.focus();
   }
 
-  /* Online or not: asked once when Cattport opens and after a change, never in the background. */
+  /* Online or not: asked when Cattport opens, after a change and every minute while its window is in view; never by the NAS on its own. */
+
+  const HEALTH_EVERY = 60000;
+  let healthRunning = false;
 
   async function checkHealth() {
-    if (!state.apps.length) return;
+    if (!state.apps.length || healthRunning) return;
+    healthRunning = true;
     try { health = (await api("status")).status || {}; } catch (ignored) { health = {}; }
-    renderApps();
+    healthRunning = false;
+    // A drag in progress keeps its tiles; the dots follow at the next check.
+    if (!dragKey) renderApps();
+  }
+
+  function watchHealth() {
+    setInterval(() => { if (document.visibilityState === "visible") checkHealth(); }, HEALTH_EVERY);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkHealth(); });
   }
 
   /* Several apps at once */
@@ -373,9 +393,18 @@
   /* A container's port or the NAS address changed: offer the new local address. */
 
   const IGNORED_MOVES = "cattport.ignoredMoves";
+  const IGNORED_NEW = "cattport.ignoredNew";
+
+  function storedSet(name) {
+    try { return new Set(JSON.parse(localStorage.getItem(name) || "[]")); } catch (ignored) { return new Set(); }
+  }
+
+  function storeSet(name, set) {
+    try { localStorage.setItem(name, JSON.stringify(Array.from(set))); } catch (ignored) { /* shown again next time */ }
+  }
 
   function ignoredMoves() {
-    try { return new Set(JSON.parse(localStorage.getItem(IGNORED_MOVES) || "[]")); } catch (ignored) { return new Set(); }
+    return storedSet(IGNORED_MOVES);
   }
 
   function isLanIp(host) {
@@ -443,9 +472,27 @@
   function ignoreMoves() {
     const ignored = ignoredMoves();
     moves.forEach((move) => ignored.add(move.id));
-    try { localStorage.setItem(IGNORED_MOVES, JSON.stringify(Array.from(ignored))); } catch (ignored) { /* shown again next time */ }
+    storeSet(IGNORED_MOVES, ignored);
     $("moved-sheet").close();
     renderMoves();
+  }
+
+  /* New in Docker: running services with a web port and no tile yet. Ignored ones stay quiet on this browser. */
+
+  function renderFresh() {
+    const ignored = storedSet(IGNORED_NEW);
+    // With no apps yet, the empty page already offers Docker.
+    fresh = containers && state.apps.length ? containers.filter((item) => item.status === "running" && item.webPorts.length
+      && !ignored.has(item.name) && !state.apps.some((app) => app.container === item.name) && !isAdded(item)) : [];
+    $("fresh").hidden = !fresh.length || selecting;
+    $("fresh-text").textContent = t("fresh.count", { n: fresh.length });
+  }
+
+  function ignoreFresh() {
+    const ignored = storedSet(IGNORED_NEW);
+    fresh.forEach((item) => ignored.add(item.name));
+    storeSet(IGNORED_NEW, ignored);
+    renderFresh();
   }
 
   function audienceOf(app) {
@@ -577,7 +624,7 @@
     const texts = { missing: "docker.missingText", stopped: "docker.offText", changed: "docker.brokenText" };
     const buttons = [];
     if (kind !== "changed" && host) buttons.push(el("button", { className: "btn primary", type: "button", textContent: t("docker.openCenter"), onclick: () => { $("docker-sheet").close(); host.openPackageCenter(); } }));
-    if (kind !== "missing") buttons.push(el("button", { className: "btn soft", type: "button", textContent: t("docker.check"), onclick: openDocker }));
+    if (kind !== "missing") buttons.push(el("button", { className: "btn soft", type: "button", textContent: t("docker.check"), onclick: () => openDocker() }));
     buttons.push(el("button", { className: "btn soft", type: "button", textContent: t("add.link"), onclick: () => { $("docker-sheet").close(); openEditor(null); } }));
     box.replaceChildren(el("h3", { textContent: t(titles[kind]) }), el("p", { textContent: t(texts[kind]) }), el("div", { className: "row" }, buttons));
     box.hidden = false;
@@ -619,9 +666,9 @@
     button.textContent = count > 1 ? t("docker.addMany", { n: count }) : t("docker.add");
   }
 
-  async function openDocker() {
+  async function openDocker(preselect) {
     closeAll();
-    dockerSelected = new Set();
+    dockerSelected = new Set(Array.isArray(preselect) ? preselect : []);
     $("docker-filter").value = "";
     $("docker-message").hidden = true;
     $("docker-body").hidden = false;
@@ -632,6 +679,7 @@
     if (availability !== "running") { dockerMessage(availability); return; }
     try {
       await loadContainers(true);
+      dockerSelected.forEach((name) => { const item = containers.find((found) => found.name === name); if (!item || isAdded(item)) dockerSelected.delete(name); });
       renderDocker();
     } catch (error) {
       dockerMessage("changed");
@@ -1289,6 +1337,183 @@
     }
   }
 
+  /* Import from another dashboard: Homepage, Homarr, Dashy, Homer or browser bookmarks.
+     The file is read here; only names, addresses and icon addresses reach the NAS. */
+
+  const NAME_KEYS = ["name", "title", "label", "displayName"];
+  const URL_KEYS = ["url", "href", "link", "appUrl", "externalUrl"];
+  const ICON_KEYS = ["iconUrl", "icon", "logo"];
+  const LIST_WORDS = /^(items|links|services|bookmarks|apps|sections|widget|widgets|settings|providers|layout|config|pageInfo)$/i;
+  const WEB_ADDRESS = /^https?:\/\/[^\s]+$/i;
+
+  function cleanName(name) {
+    return String(name || "").replace(/[<>"`]/g, "").replace(/\s+/g, " ").trim().slice(0, 48);
+  }
+
+  function webAddress(value) {
+    const text = typeof value === "string" ? value.trim() : "";
+    return WEB_ADDRESS.test(text) ? text : "";
+  }
+
+  function linksFromJson(data) {
+    const links = [];
+    const walk = (value, depth) => {
+      if (depth > 16 || !value || typeof value !== "object") return;
+      if (Array.isArray(value)) { value.forEach((item) => walk(item, depth + 1)); return; }
+      const url = URL_KEYS.map((key) => webAddress(value[key])).find(Boolean);
+      const name = NAME_KEYS.map((key) => value[key]).find((item) => typeof item === "string" && item.trim());
+      if (url && name) {
+        const look = value.appearance || {};
+        links.push({ name: name, url: url, icon: ICON_KEYS.map((key) => webAddress(value[key]) || webAddress(look[key])).find(Boolean) || "" });
+      }
+      Object.values(value).forEach((item) => walk(item, depth + 1));
+    };
+    walk(data, 0);
+    return links;
+  }
+
+  function yamlValue(raw) {
+    const text = raw.trim();
+    const quoted = text.match(/^(["'])(.*?)\1(?:\s+#.*)?$/);
+    if (quoted) return quoted[2];
+    return text.replace(/\s+#.*$/, "");
+  }
+
+  // Not a full YAML reader: each address is paired with the name beside it, or with the heading above it.
+  function linksFromYaml(text) {
+    const lines = text.split(/\r?\n/).map((raw) => {
+      const match = raw.match(/^(\s*)(-\s+)?([^#:\s][^:]*?)\s*:(?:\s+(.*)|\s*)$/);
+      if (!match) return null;
+      return { indent: match[1].length + (match[2] ? match[2].length : 0), item: !!match[2], key: yamlValue(match[3]), value: yamlValue(match[4] || "") };
+    });
+    const field = (from, to, indent, keys) => {
+      for (let index = from; index < to; index++) {
+        const line = lines[index];
+        if (line && line.indent === indent && keys.includes(line.key) && line.value) return line.value;
+      }
+      return "";
+    };
+    const links = [];
+    lines.forEach((line, index) => {
+      if (!line || !URL_KEYS.includes(line.key) || !webAddress(line.value)) return;
+      // The item reaches up to its "- " line and down to the next item or a line less indented.
+      let start = index;
+      while (!lines[start] || !lines[start].item || lines[start].indent !== line.indent) {
+        if (start === 0 || (lines[start] && lines[start].indent < line.indent)) break;
+        start--;
+      }
+      if (lines[start] && lines[start].indent < line.indent) start++;
+      let end = index + 1;
+      while (end < lines.length && !(lines[end] && (lines[end].indent < line.indent || (lines[end].item && lines[end].indent === line.indent)))) end++;
+      let name = field(start, end, line.indent, NAME_KEYS);
+      if (!name) {
+        let parent = start - 1;
+        while (parent >= 0 && !(lines[parent] && lines[parent].indent < line.indent)) parent--;
+        const heading = lines[parent];
+        if (heading && !heading.value && !LIST_WORDS.test(heading.key)) name = heading.key;
+      }
+      if (name) links.push({ name: name, url: line.value, icon: webAddress(field(start, end, line.indent, ICON_KEYS)) });
+    });
+    return links;
+  }
+
+  function linksFromHtml(text) {
+    const page = new DOMParser().parseFromString(text, "text/html");
+    return Array.from(page.querySelectorAll("a[href]")).map((link) => ({ name: link.textContent, url: webAddress(link.getAttribute("href")), icon: "" })).filter((link) => link.url && link.name.trim());
+  }
+
+  function readLinks(text) {
+    const start = text.trimStart();
+    let links;
+    if (/^[[{]/.test(start)) links = linksFromJson(JSON.parse(start));
+    else if (/<a\s/i.test(text)) links = linksFromHtml(text);
+    else links = linksFromYaml(text);
+    const seen = new Set();
+    return links.map((link) => Object.assign(link, { name: cleanName(link.name) })).filter((link) => {
+      const id = link.url.toLowerCase().replace(/\/$/, "");
+      if (!link.name || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }
+
+  function alreadyHere(link) {
+    const id = link.url.toLowerCase().replace(/\/$/, "");
+    return state.apps.some((app) => app.name.toLowerCase() === link.name.toLowerCase() || app.url.toLowerCase().replace(/\/$/, "") === id);
+  }
+
+  async function importOther(file) {
+    closeAll();
+    let text;
+    try { text = await file.text(); } catch (ignored) { showStatus(t("found.read"), null, true); return; }
+    // A Cattport backup goes the usual way.
+    try {
+      const data = JSON.parse(text);
+      if (data && data.format === "cattport-backup") { importBackup(file); return; }
+    } catch (ignored) { /* not JSON: YAML or bookmarks */ }
+    let links;
+    try { links = readLinks(text); } catch (ignored) { showStatus(t("found.read"), null, true); return; }
+    found = links.filter((link) => !alreadyHere(link));
+    if (!found.length) { showStatus(t(links.length ? "found.nothingNew" : "found.none"), null, true); return; }
+    $("found-list").replaceChildren(...found.map((link, index) => {
+      const box = el("input", { type: "checkbox", checked: true });
+      box.dataset.index = String(index);
+      box.addEventListener("change", renderFoundButton);
+      return el("li", {}, [el("label", {}, [box, el("span", { className: "grow" }, [el("b", { textContent: link.name }), el("small", { className: "change", textContent: link.url })])])]);
+    }));
+    renderFoundButton();
+    $("found-sheet").showModal();
+  }
+
+  function chosenLinks() {
+    return Array.from($("found-list").querySelectorAll("input:checked")).map((box) => found[Number(box.dataset.index)]);
+  }
+
+  function renderFoundButton() {
+    const count = chosenLinks().length;
+    $("found-add").disabled = !count;
+    $("found-add").textContent = count > 1 ? t("docker.addMany", { n: count }) : t("docker.add");
+  }
+
+  async function linkIcon(link) {
+    const first = (data) => (data.results.length ? data.results[0].dataUrl : null);
+    if (link.icon) { try { return (await api("fetch_image", { url: link.icon })).dataUrl; } catch (ignored) { /* the usual search */ } }
+    return (await api("internet_icons", { name: link.name, url: link.url }).then(first).catch(() => null)) || markIcon(link.name);
+  }
+
+  async function addFound() {
+    const chosen = chosenLinks();
+    if (!chosen.length) return;
+    $("found-add").disabled = true;
+    $("found-sheet").close();
+    // Icons a few at a time; the apps are saved one after another.
+    const icons = new Array(chosen.length);
+    let next = 0;
+    let done = 0;
+    const worker = async () => {
+      while (next < chosen.length) {
+        const index = next++;
+        try { icons[index] = await rasterize(await linkIcon(chosen[index])); } catch (ignored) { icons[index] = await rasterize(await markIcon(chosen[index].name)); }
+        showStatus(t("found.adding", { n: ++done, total: chosen.length }), null, true);
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    let added = 0;
+    for (let index = 0; index < chosen.length; index++) {
+      try {
+        state = await api("save_app", { key: null, app: { name: chosen[index].name, url: chosen[index].url, allUsers: false }, icons: icons[index] });
+        added++;
+      } catch (error) {
+        renderApps();
+        showStatus(errorText(error), null, true);
+        if (error.message === "too_many_apps") break;
+      }
+    }
+    renderApps();
+    checkHealth();
+    if (added) showStatus(t("found.added", { n: added }));
+  }
+
   /* Wiring */
 
   function closeAll() {
@@ -1348,6 +1573,16 @@
     $("moved-review").addEventListener("click", openMoves);
     $("moved-apply").addEventListener("click", applyMoves);
     $("moved-ignore").addEventListener("click", ignoreMoves);
+    $("fresh-add").addEventListener("click", () => openDocker(fresh.map((item) => item.name)));
+    $("fresh-ignore").addEventListener("click", ignoreFresh);
+    $("down-filter").addEventListener("click", () => { downOnly = !downOnly; renderApps(); });
+    $("import-other").addEventListener("click", () => $("other-file").click());
+    $("other-file").addEventListener("change", () => {
+      const file = $("other-file").files[0];
+      $("other-file").value = "";
+      if (file) importOther(file);
+    });
+    $("found-add").addEventListener("click", addFound);
     $("people-name-add").addEventListener("click", addPersonByName);
     $("people-name").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addPersonByName(); } });
     $("pick-pc").addEventListener("click", () => $("pc-file").click());
@@ -1424,8 +1659,9 @@
     showScreen("apps");
     if (state.restored) showStatus(t("status.restored"), null, true);
     checkHealth();
+    watchHealth();
     // Quietly, after the window is up: without Docker there is simply nothing to offer.
-    loadContainers().then(renderMoves).catch(() => {});
+    loadContainers().then(() => { renderMoves(); renderFresh(); }).catch(() => {});
     if (!state.settings.welcomed) {
       $("welcome").showModal();
       runDiagnostics($("welcome-checks"));

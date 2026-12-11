@@ -1,4 +1,4 @@
-# Beta testing
+# Testing
 
 Thanks for trying Cattport. A short report is useful even if everything works. Please include your NAS model, DSM version and whether it's an original Synology NAS or Arc Loader.
 
@@ -20,9 +20,12 @@ Thanks for trying Cattport. A short report is useful even if everything works. P
 - [ ] Add a link works, with or without typing `https://`
 - [ ] Icons are suggested, and you can choose one from your computer and from File Station
 - [ ] The unsaved counter goes up, and nothing appears in the DSM menu yet
+- [ ] Add → Import from another dashboard reads a Homepage, Homarr, Dashy or Homer file, or bookmarks exported from a browser
 
-**Beta 6**
+**Status, order and several apps**
 - [ ] Each app shows a green dot if its service responds and a red one if it doesn't
+- [ ] Not responding shows only the apps with a red dot
+- [ ] A new container with a web port brings up New in Docker, and Add opens the list with it ticked
 - [ ] Dragging a tile changes the order, and after Save to DSM the DSM menu shows the same order
 - [ ] Select → pick apps → Who sees these, Hide and Show change all of them
 - [ ] After changing a container's port, Cattport offers the new address and Update fixes the tile

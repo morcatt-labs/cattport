@@ -24,10 +24,12 @@
     <section class="screen" id="screen-apps">
       <div class="head">
         <label class="search"><span class="sr" data-i18n="apps.search"></span><input id="search" type="search" data-i18n-placeholder="apps.search"></label>
+        <button class="btn soft down-filter" id="down-filter" type="button" aria-pressed="false" hidden></button>
         <button class="btn soft" id="add" type="button" data-i18n="apps.add"></button>
         <button class="btn soft" id="select" type="button" data-i18n="apps.select"></button>
       </div>
       <div class="notice" id="moved" role="status" hidden><span id="moved-text"></span><button class="btn soft" id="moved-review" type="button" data-i18n="moved.review"></button></div>
+      <div class="notice" id="fresh" role="status" hidden><span id="fresh-text"></span><button class="btn soft" id="fresh-add" type="button" data-i18n="fresh.add"></button><button class="btn soft" id="fresh-ignore" type="button" data-i18n="fresh.ignore"></button></div>
       <div class="empty" id="empty" hidden>
         <h2 data-i18n="apps.emptyTitle"></h2>
         <p data-i18n="apps.emptyText"></p>
@@ -130,6 +132,8 @@
   <div class="choices">
     <button class="choice" type="button" data-open="docker"><strong data-i18n="add.fromDocker"></strong><small data-i18n="add.dockerHint"></small></button>
     <button class="choice" type="button" data-open="link"><strong data-i18n="add.link"></strong><small data-i18n="add.linkHint"></small></button>
+    <button class="choice wide" id="import-other" type="button"><strong data-i18n="add.import"></strong><small data-i18n="add.importHint"></small></button>
+    <input id="other-file" type="file" accept=".json,.yml,.yaml,.html,.htm,application/json,text/html" hidden>
   </div>
 </dialog>
 
@@ -232,6 +236,16 @@
     <button class="btn soft big" id="moved-ignore" type="button" data-i18n="moved.ignore"></button>
     <span class="grow"></span>
     <button class="btn primary big" id="moved-apply" type="button" data-i18n="moved.update"></button>
+  </footer>
+</dialog>
+
+<dialog class="sheet" id="found-sheet">
+  <header class="sheet-head"><h2 class="grow" data-i18n="found.title"></h2><button class="close" type="button" data-close data-i18n-label="common.close">×</button></header>
+  <p data-i18n="found.text"></p>
+  <ul class="rows" id="found-list"></ul>
+  <footer class="foot"><span class="grow"></span>
+    <button class="btn soft big" type="button" data-close data-i18n="common.cancel"></button>
+    <button class="btn primary big" id="found-add" type="button"></button>
   </footer>
 </dialog>
 

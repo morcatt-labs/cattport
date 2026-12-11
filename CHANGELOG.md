@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.0
+
+The first stable release of Cattport.
+
+New in this version:
+
+- **New in Docker:** Cattport spots running services that don't have a tile yet and adds them in a few clicks
+- **Import from another dashboard:** bring your links from Homepage, Homarr, Dashy, Homer or your browser bookmarks
+- **Not responding:** the green and red dots refresh every minute while Cattport is open, and one click shows only the apps that don't respond
+
+Plus everything from the six betas:
+
+- Docker services and links as tiles in the DSM main menu, with suggested icons
+- Choose who sees each app: only admins, everyone, chosen users and groups, or everyone except some
+- Tiles open through Cattport, which checks who is signed in
+- A green or red dot shows which services respond, and tiles keep the order you set
+- Change several apps at once, and update tiles when a port or the NAS address changes
+- 22 languages, backup and diagnostics
+
 ## 1.0.0 beta 6
 
 - **Online or not:** a green or red dot on each app shows whether its service responds, checked when Cattport opens
