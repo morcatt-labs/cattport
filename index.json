@@ -1,0 +1,51 @@
+{
+  "packages": [
+    {
+      "package": "Cattport",
+      "version": "1.0.0-0024",
+      "dname": "Cattport",
+      "desc": "All your Docker services and links as tiles in the DSM menu, in one place. Add containers in a few clicks or any link you want, and Cattport finds their icons. Choose who sees each app: only admins, everyone, everyone except some people, or just the users and groups you pick. Each tile opens the local address at home and the domain address from outside. A dot shows which services respond, tiles keep the order you set, several apps change at once, and Cattport tells you when a container's port or the NAS address changes. You can also import your links from Homepage, Homarr, Dashy, Homer or browser bookmarks. In 22 languages, with backup and diagnostics. It never changes Docker or your services.",
+      "price": 0,
+      "download_count": 54,
+      "recent_download_count": 3,
+      "link": "https://morcatt-labs.github.io/packages/spk/Cattport-1.0.0-0024.spk",
+      "size": 204800,
+      "md5": "3d6875196f4f0360d6438581d7d8bef2",
+      "thumbnail": [
+        "https://morcatt-labs.github.io/packages/images/Cattport_72.png",
+        "https://morcatt-labs.github.io/packages/images/Cattport_256.png"
+      ],
+      "thumbnail_retina": [
+        "https://morcatt-labs.github.io/packages/images/Cattport_256.png"
+      ],
+      "snapshot": [
+        "https://morcatt-labs.github.io/packages/images/Cattport_snapshot_1.png",
+        "https://morcatt-labs.github.io/packages/images/Cattport_snapshot_2.png"
+      ],
+      "qinst": true,
+      "qstart": true,
+      "qupgrade": true,
+      "depsers": null,
+      "deppkgs": null,
+      "conflictpkgs": null,
+      "start": true,
+      "maintainer": "Morcatt Labs",
+      "maintainer_url": "https://github.com/morcatt-labs/cattport",
+      "distributor": "Morcatt Labs",
+      "distributor_url": "https://github.com/morcatt-labs/cattport",
+      "support_url": "https://github.com/morcatt-labs/cattport/issues",
+      "changelog": "1. New in Docker: Cattport spots running services that don't have a tile yet and adds them in a few clicks. <br/>2. Import from another dashboard: bring your links from Homepage, Homarr, Dashy, Homer or your browser bookmarks. <br/>3. Not responding: the green and red dots refresh every minute while Cattport is open, and one click shows only the apps that don't respond.",
+      "thirdparty": true,
+      "category": 0,
+      "subcategory": 0,
+      "type": 0,
+      "silent_install": false,
+      "silent_uninstall": false,
+      "silent_upgrade": false,
+      "auto_upgrade_from": null,
+      "os_min_ver": "7.0-40000",
+      "firmware": "7.0-40000",
+      "beta": false
+    }
+  ]
+}
