@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+- When the NAS address changes, Cattport says so and fixes every affected tile in one go
+- A new address is offered only after the NAS has checked that a web page answers there, so apps with several ports get the right one
+- Apps that don't respond say so in words, not only with a red dot
+- New Docker services are counted on the Add button, and your apps stay at the top of the page
+- Larger text and buttons, better contrast, a visible keyboard focus, and a better fit on phones and at high zoom
+
 ## 1.0.1
 
 Fixes and security improvements, recommended for everyone:

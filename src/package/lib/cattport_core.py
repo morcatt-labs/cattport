@@ -30,6 +30,7 @@ MAX_HTML_BYTES = 512 * 1024
 MAX_APPS = 200
 FETCH_TIMEOUT = 6
 LOCAL_TIMEOUT = 2
+MAX_PORTS = 20
 MAX_PAGE_ICONS = 3
 USER_AGENT = "Cattport (Synology DSM)"
 ICON_CDNS = (
@@ -828,6 +829,59 @@ def check_address(payload):
         return {"reachable": _tls_answered(error)}
 
 
+def _page_status(url):
+    """The HTTP status an address on this NAS answers with, or None when it isn't a web service."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), _NoRedirect)
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"})
+    try:
+        with opener.open(request, timeout=LOCAL_TIMEOUT) as answer:
+            return answer.status
+    except urllib.error.HTTPError as error:
+        error.close()
+        return error.code
+    except (http.client.HTTPException, OSError, ValueError):
+        return None
+
+
+def web_addresses(payload):
+    """Where each service answers with a web page on this NAS now: its ports are tried in order, over HTTP and HTTPS.
+
+    A container can publish ports that aren't web pages, so a port is only offered once it has answered like one.
+    """
+    nas = lan_ip()
+    items = payload.get("items")
+    if not isinstance(items, list) or len(items) > MAX_APPS:
+        raise ApiError("invalid_app")
+    wanted = {}
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("ports"), list):
+            raise ApiError("invalid_app")
+        _, parsed = _web_address(item.get("url") or "http://" + (nas or "localhost"))
+        try:
+            ipaddress.ip_address(parsed.hostname)
+            shown = nas
+        except ValueError:
+            # A name such as nas.local stays; only the port and the scheme can change.
+            shown = parsed.hostname
+        rest = urllib.parse.urlunsplit(("", "", parsed.path, parsed.query, parsed.fragment))
+        ports = [port for port in dict.fromkeys(item["ports"]) if isinstance(port, int) and 0 < port < 65536][:MAX_PORTS]
+        schemes = (parsed.scheme, "https" if parsed.scheme == "http" else "http")
+        # Only this NAS is ever asked, whatever the address says.
+        wanted[str(item.get("id"))] = [("%s://%s:%d%s" % (scheme, nas, port, rest), "%s://%s:%d%s" % (scheme, shown, port, rest))
+                                       for port in ports for scheme in schemes] if nas else []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+        answers = {key: [(shown, pool.submit(_page_status, asked)) for asked, shown in pairs] for key, pairs in wanted.items()}
+        return {"addresses": {key: next((shown for shown, answer in found if _is_page(answer.result())), None) for key, found in answers.items()}}
+
+
+def _is_page(status):
+    """A page, a redirect or a sign-in; 400 is what an HTTPS port says to plain HTTP."""
+    return status is not None and (200 <= status < 400 or status in (401, 403))
+
+
 def fetch_image(url):
     """Returned as a data URL and only ever shown through <img>, so an SVG cannot run scripts."""
     try:
@@ -1002,6 +1056,8 @@ def _dispatch(paths, action, payload):
         return internet_icons(paths, payload)
     if action == "check_address":
         return check_address(payload)
+    if action == "web_addresses":
+        return web_addresses(payload)
     if action == "fetch_image":
         return {"dataUrl": fetch_image(str(payload.get("url", "")))}
     raise ApiError("unknown_action")

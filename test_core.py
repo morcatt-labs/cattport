@@ -646,6 +646,35 @@ class FetchTest(unittest.TestCase):
         self.assertFalse(self.reachable("https://127.0.0.1:%d" % self.raw_service(b"")))
         self.assertFalse(self.reachable("https://127.0.0.1:%d" % self.port))
 
+    def web_address(self, ports, url="http://192.0.2.10:5050"):
+        with mock.patch.object(core, "lan_ip", return_value="127.0.0.1"):
+            return core.handle(None, "web_addresses", {"items": [{"id": "a", "url": url, "ports": ports}]})["addresses"]["a"]
+
+    def test_a_new_address_is_offered_only_for_a_port_with_a_web_page(self):
+        page = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+        hangs_up, not_web = self.raw_service(b""), self.raw_service(b"SSH-2.0-test\r\n")
+        plain, wrong_scheme = self.raw_service(page), self.raw_service(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+        secure = self.raw_service(page, self.own_certificate())
+        self.assertEqual(self.web_address([hangs_up, not_web, wrong_scheme, secure]), "https://127.0.0.1:%d" % secure)
+        self.assertEqual(self.web_address([hangs_up, plain, secure]), "http://127.0.0.1:%d" % plain)
+        self.assertIsNone(self.web_address([hangs_up, not_web, wrong_scheme]))
+        self.assertIsNone(self.web_address([]))
+
+    def test_a_new_address_keeps_the_path_and_a_host_name(self):
+        port = self.raw_service(b"HTTP/1.1 302 Found\r\nLocation: /login\r\nContent-Length: 0\r\n\r\n")
+        self.assertEqual(self.web_address([port], "http://192.0.2.10:1/web?a=1#b"), "http://127.0.0.1:%d/web?a=1#b" % port)
+        self.assertEqual(self.web_address([port], "http://nas.local:1/web"), "http://nas.local:%d/web" % port)
+
+    def test_new_addresses_ask_only_this_nas(self):
+        with mock.patch.object(core, "lan_ip", return_value="192.168.1.2"), mock.patch.object(core, "_page_status", return_value=200) as asked:
+            core.web_addresses({"items": [{"id": "a", "url": "http://outside.example:1", "ports": [80, "81", 0, 70000]}]})
+            self.assertEqual({call.args[0] for call in asked.call_args_list}, {"http://192.168.1.2:80", "https://192.168.1.2:80"})
+        with mock.patch.object(core, "lan_ip", return_value=""):
+            self.assertEqual(core.web_addresses({"items": [{"id": "a", "ports": [80]}]}), {"addresses": {"a": None}})
+        for items in (None, [1], [{"id": "a"}], [{"id": "a", "ports": [1], "url": "javascript:x"}]):
+            with self.assertRaises(core.ApiError):
+                core.web_addresses({"items": items})
+
     def test_a_port_that_is_not_a_web_page_gives_no_icon(self):
         for reply in (b"SSH-2.0-test\r\n", b"HTTP/1.1 200 OK\r\n\r\n<![<![<!["):
             port = self.raw_service(reply)

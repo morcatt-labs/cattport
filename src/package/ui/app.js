@@ -210,9 +210,12 @@
     renderSaveBar();
     renderBulkBar();
     renderFresh();
+    renderMoves();
     const downCount = state.apps.filter((app) => health[app.key] === false).length;
-    if (!downCount) downOnly = false;
-    $("down-filter").hidden = !downCount;
+    // The notice already counts the apps whose address changed; the filter is for the others.
+    const unexplained = downCount > moves.filter((move) => move.down).length;
+    if (!unexplained) downOnly = false;
+    $("down-filter").hidden = !unexplained;
     $("down-filter").textContent = t("apps.downFilter", { n: downCount });
     $("down-filter").setAttribute("aria-pressed", String(downOnly));
     const query = $("search").value.trim().toLowerCase();
@@ -227,16 +230,18 @@
     apps.forEach((app) => {
       const image = el("img", { alt: "" });
       iconFor(app, image);
+      const down = health[app.key] === false;
       const noDomain = !app.hidden && !app.external && onDomain();
       const note = app.hidden ? t("apps.hidden") : noDomain ? t("apps.noDomain") : audienceNote(app);
-      const known = Object.prototype.hasOwnProperty.call(health, app.key);
-      const dot = el("i", { className: "health" + (known ? (health[app.key] ? " up" : " down") : "") });
-      if (known) {
+      const parts = [image, el("b", { textContent: app.name })];
+      if (health[app.key] === true) {
+        const dot = el("i", { className: "health", title: t("apps.up") });
         dot.setAttribute("role", "img");
-        dot.setAttribute("aria-label", t(health[app.key] ? "apps.up" : "apps.down"));
-        dot.title = t(health[app.key] ? "apps.up" : "apps.down");
+        dot.setAttribute("aria-label", t("apps.up"));
+        parts.unshift(dot);
       }
-      const parts = [dot, image, el("b", { textContent: app.name }), el("small", { textContent: note })];
+      if (down) parts.push(el("small", { className: "down", textContent: t("apps.down") }));
+      if (!down || app.hidden) parts.push(el("small", { textContent: note }));
       if (selecting) parts.unshift(el("span", { className: "mark" }));
       const tile = el("button", { className: "tile" + (app.hidden ? " off" : ""), type: "button", onclick: () => (selecting ? toggleSelected(app.key) : openEditor(app)) }, parts);
       if (selecting) tile.setAttribute("aria-pressed", String(selected.has(app.key)));
@@ -324,6 +329,7 @@
     healthRunning = false;
     // A drag in progress keeps its tiles; the dots follow at the next check.
     if (!dragKey) renderApps();
+    checkMoves();
   }
 
   function watchHealth() {
@@ -411,38 +417,54 @@
     return /^\d+\.\d+\.\d+\.\d+$/.test(host) && window.CATTPORT_NETWORK.isPrivate(host);
   }
 
-  function findMoves() {
-    if (!containers) return [];
-    const ignored = ignoredMoves();
-    const found = [];
-    state.apps.forEach((app) => {
-      let url;
-      try { url = new URL(app.url); } catch (ignored) { return; }
-      const container = app.container ? containers.find((item) => item.name === app.container)
-        : containers.find((item) => friendlyName(item.name).toLowerCase() === app.name.toLowerCase());
-      if (!container || !container.webPorts.length) return;
-      // Only addresses on this NAS; a link elsewhere is never touched.
-      if (!(url.hostname === state.lanIp || url.hostname === location.hostname || isLanIp(url.hostname))) return;
+  /* Tiles that may have lost their service: they don't respond, or another container took their port. */
+  function movedSuspects() {
+    const parsed = state.apps.map((app) => { try { return { app: app, url: new URL(app.url) }; } catch (ignored) { return null; } }).filter(Boolean);
+    // Tiles added from Docker were on this NAS, so their addresses are its own, old ones included.
+    const nasHosts = new Set(parsed.filter((item) => (item.app.container || item.app.follow) && isLanIp(item.url.hostname)).map((item) => item.url.hostname));
+    const list = [];
+    parsed.forEach(({ app, url }) => {
+      // A link to another device is never touched.
+      if (!(url.hostname === state.lanIp || url.hostname === location.hostname || nasHosts.has(url.hostname))) return;
+      const container = (containers || []).find((item) => (app.container ? item.name === app.container : friendlyName(item.name).toLowerCase() === app.name.toLowerCase()));
+      const ports = container ? container.webPorts : [];
       const port = Number(url.port) || (url.protocol === "https:" ? 443 : 80);
-      const newPort = container.webPorts.includes(port) ? port : container.webPorts[0];
-      // The host is changed only for tiles added from Docker: then the old address can only be this NAS's.
-      const newHost = app.container && state.lanIp && isLanIp(url.hostname) && url.hostname !== state.lanIp ? state.lanIp : url.hostname;
-      if (newPort === port && newHost === url.hostname) return;
-      const next = new URL(app.url);
-      next.hostname = newHost;
-      next.port = String(newPort);
-      let to = next.href;
-      if (!/\/$/.test(app.url) && next.pathname === "/" && !next.search && !next.hash) to = to.replace(/\/$/, "");
-      const id = app.key + " " + to;
-      if (!ignored.has(id)) found.push({ key: app.key, name: app.name, from: app.url, to: to, id: id });
+      const newHost = Boolean(state.lanIp) && isLanIp(url.hostname) && url.hostname !== state.lanIp;
+      const down = health[app.key] === false;
+      const taken = Boolean(app.container && ports.length) && !ports.includes(port) && containers.some((item) => item !== container && item.webPorts.includes(port));
+      if (!down && !taken) return;
+      // The old port comes first, unless Docker says the app no longer has it.
+      const tried = (ports.length && !ports.includes(port) ? [] : [port]).concat(ports.filter((other) => other !== port));
+      if (newHost || tried.some((other) => other !== port)) list.push({ app: app, down: down, newHost: newHost, ports: tried });
     });
-    return found;
+    return list;
+  }
+
+  let movesRunning = false;
+
+  // The NAS tries each address first, so only one that shows a web page is offered.
+  async function checkMoves() {
+    if (movesRunning) return;
+    movesRunning = true;
+    try {
+      const suspects = movedSuspects();
+      const answers = suspects.length ? (await api("web_addresses", { items: suspects.map((item) => ({ id: item.app.key, url: item.app.url, ports: item.ports })) })).addresses : {};
+      const ignored = ignoredMoves();
+      moves = suspects.filter((item) => answers[item.app.key] && answers[item.app.key] !== item.app.url).map((item) => ({
+        key: item.app.key, name: item.app.name, from: item.app.url, to: answers[item.app.key], id: item.app.key + " " + answers[item.app.key], down: item.down, newHost: item.newHost,
+      })).filter((move) => !ignored.has(move.id));
+    } catch (ignored) { /* the last answer stays */ }
+    movesRunning = false;
+    if (!dragKey) renderApps();
   }
 
   function renderMoves() {
-    moves = findMoves();
-    $("moved").hidden = !moves.length;
-    $("moved-text").textContent = t("moved.count", { n: moves.length });
+    // One that was fixed or deleted meanwhile has nothing left to offer.
+    moves = moves.filter((move) => state.apps.some((app) => app.key === move.key && app.url === move.from));
+    $("moved").hidden = !moves.length || selecting;
+    $("moved-title").textContent = t(moves.length && moves.every((move) => move.newHost) ? "moved.nas" : "moved.title");
+    $("moved-text").textContent = t("moved.down", { n: moves.length });
+    $("moved-text").hidden = !moves.every((move) => move.down);
   }
 
   function openMoves() {
@@ -461,7 +483,6 @@
       state = await api("update_addresses", { items: chosen.map((move) => ({ key: move.key, url: move.to })) });
       $("moved-sheet").close();
       renderApps();
-      renderMoves();
       showStatus(t("moved.updated", { n: chosen.length }));
       checkHealth();
     } catch (error) {
@@ -473,8 +494,9 @@
     const ignored = ignoredMoves();
     moves.forEach((move) => ignored.add(move.id));
     storeSet(IGNORED_MOVES, ignored);
+    moves = [];
     $("moved-sheet").close();
-    renderMoves();
+    renderApps();
   }
 
   /* New in Docker: running services with a web port and no tile yet. Ignored ones stay quiet on this browser. */
@@ -484,8 +506,11 @@
     // With no apps yet, the empty page already offers Docker.
     fresh = containers && state.apps.length ? containers.filter((item) => item.status === "running" && item.webPorts.length
       && !ignored.has(item.name) && !state.apps.some((app) => app.container === item.name) && !isAdded(item)) : [];
-    $("fresh").hidden = !fresh.length || selecting;
+    $("add-count").hidden = !fresh.length;
+    $("add-count").textContent = t("fresh.badge", { n: fresh.length });
+    $("fresh").hidden = !fresh.length;
     $("fresh-text").textContent = t("fresh.count", { n: fresh.length });
+    $("fresh-names").textContent = fresh.map((item) => friendlyName(item.name)).join(", ");
   }
 
   function ignoreFresh() {
@@ -692,13 +717,15 @@
     button.disabled = true;
     const chosen = containers.filter((item) => dockerSelected.has(item.name));
     let needsEditor = null;
+    let addresses = {};
+    try { addresses = (await api("web_addresses", { items: chosen.map((item) => ({ id: item.name, ports: item.webPorts })) })).addresses; } catch (ignored) { /* the first port, then */ }
     for (const item of chosen) {
       const icon = item.webPorts.length ? await firstDockerIcon(item) : null;
       const name = friendlyName(item.name);
       const dataUrl = icon || (await markIcon(name));
       if (!item.webPorts.length) { needsEditor = item; continue; }
       try {
-        state = await api("save_app", { key: null, app: { name: name, url: serviceUrl(item.webPorts[0]), allUsers: false, follow: true, container: item.name }, icons: await rasterize(dataUrl) });
+        state = await api("save_app", { key: null, app: { name: name, url: addresses[item.name] || serviceUrl(item.webPorts[0]), allUsers: false, follow: true, container: item.name }, icons: await rasterize(dataUrl) });
       } catch (error) {
         showStatus(errorText(error), null, true);
       }
@@ -1117,7 +1144,6 @@
       draft.touched = false;
       $("edit-sheet").close();
       renderApps();
-      renderMoves();
       checkHealth();
     } catch (error) {
       editError(errorText(error));
@@ -1574,7 +1600,7 @@
     $("moved-apply").addEventListener("click", applyMoves);
     $("moved-ignore").addEventListener("click", ignoreMoves);
     $("fresh-add").addEventListener("click", () => openDocker(fresh.map((item) => item.name)));
-    $("fresh-ignore").addEventListener("click", ignoreFresh);
+    $("fresh-ignore").addEventListener("click", () => { ignoreFresh(); $("add-docker").focus(); });
     $("down-filter").addEventListener("click", () => { downOnly = !downOnly; renderApps(); });
     $("import-other").addEventListener("click", () => $("other-file").click());
     $("other-file").addEventListener("change", () => {
@@ -1661,7 +1687,7 @@
     checkHealth();
     watchHealth();
     // Quietly, after the window is up: without Docker there is simply nothing to offer.
-    loadContainers().then(() => { renderMoves(); renderFresh(); }).catch(() => {});
+    loadContainers().then(() => { renderFresh(); checkMoves(); }).catch(() => {});
     if (!state.settings.welcomed) {
       $("welcome").showModal();
       runDiagnostics($("welcome-checks"));

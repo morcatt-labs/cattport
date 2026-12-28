@@ -22,14 +22,14 @@
 
   <main class="content">
     <section class="screen" id="screen-apps">
+      <h1 class="sr" data-i18n="nav.apps"></h1>
       <div class="head">
         <label class="search"><span class="sr" data-i18n="apps.search"></span><input id="search" type="search" data-i18n-placeholder="apps.search"></label>
         <button class="btn soft down-filter" id="down-filter" type="button" aria-pressed="false" hidden></button>
-        <button class="btn soft" id="add" type="button" data-i18n="apps.add"></button>
         <button class="btn soft" id="select" type="button" data-i18n="apps.select"></button>
+        <button class="btn primary" id="add" type="button"><span data-i18n="apps.add"></span><span class="count" id="add-count" hidden></span></button>
       </div>
-      <div class="notice" id="moved" role="status" hidden><span id="moved-text"></span><button class="btn soft" id="moved-review" type="button" data-i18n="moved.review"></button></div>
-      <div class="notice" id="fresh" role="status" hidden><span id="fresh-text"></span><button class="btn soft" id="fresh-add" type="button" data-i18n="fresh.add"></button><button class="btn soft" id="fresh-ignore" type="button" data-i18n="fresh.ignore"></button></div>
+      <div class="notice" id="moved" role="status" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5M12 16.5v.01"></path></svg><span class="grow"><strong id="moved-title"></strong><span id="moved-text"></span></span><button class="btn" id="moved-review" type="button" data-i18n="moved.fix"></button></div>
       <div class="empty" id="empty" hidden>
         <h2 data-i18n="apps.emptyTitle"></h2>
         <p data-i18n="apps.emptyText"></p>
@@ -129,8 +129,9 @@
 
 <dialog class="sheet" id="add-sheet">
   <header class="sheet-head"><h2 class="grow" data-i18n="add.title"></h2><button class="close" type="button" data-close data-i18n-label="common.close">×</button></header>
+  <div class="fresh" id="fresh" hidden><span class="grow"><strong id="fresh-text"></strong><small id="fresh-names"></small></span><span class="row"><button class="btn soft" id="fresh-ignore" type="button" data-i18n="fresh.ignore"></button><button class="btn primary" id="fresh-add" type="button" data-i18n="fresh.add"></button></span></div>
   <div class="choices">
-    <button class="choice" type="button" data-open="docker"><strong data-i18n="add.fromDocker"></strong><small data-i18n="add.dockerHint"></small></button>
+    <button class="choice" id="add-docker" type="button" data-open="docker"><strong data-i18n="add.fromDocker"></strong><small data-i18n="add.dockerHint"></small></button>
     <button class="choice" type="button" data-open="link"><strong data-i18n="add.link"></strong><small data-i18n="add.linkHint"></small></button>
     <button class="choice wide" id="import-other" type="button"><strong data-i18n="add.import"></strong><small data-i18n="add.importHint"></small></button>
     <input id="other-file" type="file" accept=".json,.yml,.yaml,.html,.htm,application/json,text/html" hidden>

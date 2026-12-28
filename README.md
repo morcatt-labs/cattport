@@ -5,7 +5,7 @@
 <p align="center"><strong>All your Docker services and links, right in the Synology DSM menu.</strong><br>Add them in a few clicks, choose who sees them, and open everything from one place.</p>
 
 <p align="center">
-  <a href="https://github.com/morcatt-labs/cattport/releases/download/v1.0.1/Cattport-1.0.1-0025.spk"><img src="https://img.shields.io/badge/Download-Cattport_1.0.1-1F74F5?style=for-the-badge" alt="Download Cattport 1.0.1"></a>
+  <a href="https://github.com/morcatt-labs/cattport/releases/download/v1.0.2/Cattport-1.0.2-0026.spk"><img src="https://img.shields.io/badge/Download-Cattport_1.0.2-1F74F5?style=for-the-badge" alt="Download Cattport 1.0.2"></a>
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@ DSM warns that Cattport isn't from Synology. That's expected for every package t
 
 ### Manual install
 
-1. **Download** [`Cattport-1.0.1-0025.spk`](https://github.com/morcatt-labs/cattport/releases/download/v1.0.1/Cattport-1.0.1-0025.spk).
+1. **Download** [`Cattport-1.0.2-0026.spk`](https://github.com/morcatt-labs/cattport/releases/download/v1.0.2/Cattport-1.0.2-0026.spk).
 2. In DSM, open **Package Center → Manual Install**, choose the file and finish the install.
 3. Open **Cattport** from the main menu, add your apps and press **Save to DSM**.
 
@@ -64,9 +64,9 @@ DSM warns that Cattport isn't from Synology. That's expected for every package t
 - **Adds Docker services in a few clicks,** or any link you want
 - **Finds icons for you** from the container or online, or use your own from your computer or File Station
 - **Works locally and behind a reverse proxy,** with a separate local and domain address
-- **Shows what's online:** a green or red dot on each app, checked when you open Cattport and every minute while it's open; one click lists the apps that don't respond
+- **Shows what's online:** a green dot on each app that responds and a clear note on each one that doesn’t, checked when you open Cattport and every minute while it's open; one click lists the apps that don't respond
 - **Keeps your order:** drag tiles into the order you want, and change several apps at once
-- **Notices changes:** it spots new Docker services that don't have a tile yet, and offers to update the tiles when a container's port or the NAS address changes
+- **Notices changes:** it spots new Docker services that don't have a tile yet, and when a container's port or the NAS address changes, finds the new address, checks that it responds and offers to update the tiles
 - **Moves over from other dashboards:** imports your links from Homepage, Homarr, Dashy, Homer or your browser bookmarks
 - **Lets you choose who sees each app:** only admins, everyone, everyone except some people, or just the users and groups you pick
 - **Stays out of the way:** it runs nothing in the background and doesn't change Docker or your services

@@ -23,13 +23,14 @@ Thanks for trying Cattport. A short report is useful even if everything works. P
 - [ ] Add → Import from another dashboard reads a Homepage, Homarr, Dashy or Homer file, or bookmarks exported from a browser
 
 **Status, order and several apps**
-- [ ] Each app shows a green dot if its service responds and a red one if it doesn't
+- [ ] Each app shows a green dot if its service responds and says Not responding if it doesn't
 - [ ] A router or another device that redirects to HTTPS with its own certificate gets a green dot
-- [ ] Not responding shows only the apps with a red dot
-- [ ] A new container with a web port brings up New in Docker, and Add opens the list with it ticked
+- [ ] The Not responding button shows only the apps that don't respond
+- [ ] A new container with a web port is counted on the Add button; in the Add window, Add opens the list with it ticked and Ignore hides it
 - [ ] Dragging a tile changes the order, and after Save to DSM the DSM menu shows the same order
 - [ ] Select → pick apps → Who sees these, Hide and Show change all of them
 - [ ] After changing a container's port, Cattport offers the new address and Update fixes the tile
+- [ ] After the NAS address changes, Fix lists every tile from the old address, and an app with several ports (Frigate, for example) gets the one with its web page
 
 **Save to DSM**
 - [ ] The window closes and comes back by itself
