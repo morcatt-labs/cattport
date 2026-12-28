@@ -5,7 +5,7 @@
 <p align="center"><strong>All your Docker services and links, right in the Synology DSM menu.</strong><br>Add them in a few clicks, choose who sees them, and open everything from one place.</p>
 
 <p align="center">
-  <a href="https://github.com/morcatt-labs/cattport/releases/download/v1.0.0/Cattport-1.0.0-0024.spk"><img src="https://img.shields.io/badge/Download-Cattport_1.0.0-1F74F5?style=for-the-badge" alt="Download Cattport 1.0.0"></a>
+  <a href="https://github.com/morcatt-labs/cattport/releases/download/v1.0.1/Cattport-1.0.1-0025.spk"><img src="https://img.shields.io/badge/Download-Cattport_1.0.1-1F74F5?style=for-the-badge" alt="Download Cattport 1.0.1"></a>
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@ DSM warns that Cattport isn't from Synology. That's expected for every package t
 
 ### Manual install
 
-1. **Download** [`Cattport-1.0.0-0024.spk`](https://github.com/morcatt-labs/cattport/releases/download/v1.0.0/Cattport-1.0.0-0024.spk).
+1. **Download** [`Cattport-1.0.1-0025.spk`](https://github.com/morcatt-labs/cattport/releases/download/v1.0.1/Cattport-1.0.1-0025.spk).
 2. In DSM, open **Package Center → Manual Install**, choose the file and finish the install.
 3. Open **Cattport** from the main menu, add your apps and press **Save to DSM**.
 
@@ -87,9 +87,11 @@ Changes stay in Cattport until you press **Save to DSM**. Cattport then restarts
 
 ## Good to know
 
-- Needs an administrator account and Python 3 (`/usr/bin/python3`), which DSM 7.4 includes.
+- Needs an administrator account and Python 3 (`/usr/bin/python3`), which DSM 7 includes.
 - Cattport controls who sees and opens a tile, not the service behind it. Protect the service with its own sign-in too.
 - Tile names and icons are in files DSM serves without signing in. Tile addresses aren't, but still don't put passwords or tokens in an address.
+- To check an app or find its icon, the NAS connects to the app's address. Online icon search is off until you turn it on.
+- Keep DSM itself up to date: Cattport relies on DSM's sign-in to know who may open a tile.
 - Starting the package from Package Center, or updating it, also publishes changes you haven't saved yet.
 - DSM saves desktop shortcuts when a page is reloaded or closed, so a new shortcut can take a moment to reach other browsers.
 

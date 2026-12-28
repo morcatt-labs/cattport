@@ -4,6 +4,7 @@ import grp
 import json
 import os
 import pwd
+import signal
 import subprocess
 import sys
 import urllib.parse
@@ -14,6 +15,8 @@ import cattport_core as core
 AUTHENTICATE = "/usr/syno/synoman/webman/authenticate.cgi"
 MAX_BODY = 64 * 1024 * 1024
 MAX_OPEN_BODY = 4096
+# A service that answers one byte at a time must not keep a process alive for ever.
+MAX_SECONDS = 90
 
 
 def respond(status, body):
@@ -95,11 +98,13 @@ def main():
         elif not who["admin"]:
             return respond("403 Forbidden", {"success": False, "error": "not_admin"})
         else:
+            if action not in core.CHANGES_DATA:
+                signal.alarm(MAX_SECONDS)
             data = core.handle(core.Paths(), action, request)
         return respond("200 OK", {"success": True, "data": data})
     except core.ApiError as error:
         return respond("200 OK", {"success": False, "error": str(error)})
-    except (AttributeError, TypeError) as error:
+    except (AttributeError, TypeError, RecursionError) as error:
         sys.stderr.write("cattport: %r\n" % (error,))
         return respond("400 Bad Request", {"success": False, "error": "bad_request"})
     except (OSError, ValueError, KeyError) as error:

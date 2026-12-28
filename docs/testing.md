@@ -24,6 +24,7 @@ Thanks for trying Cattport. A short report is useful even if everything works. P
 
 **Status, order and several apps**
 - [ ] Each app shows a green dot if its service responds and a red one if it doesn't
+- [ ] A router or another device that redirects to HTTPS with its own certificate gets a green dot
 - [ ] Not responding shows only the apps with a red dot
 - [ ] A new container with a web port brings up New in Docker, and Add opens the list with it ticked
 - [ ] Dragging a tile changes the order, and after Save to DSM the DSM menu shows the same order
@@ -39,6 +40,7 @@ Thanks for trying Cattport. A short report is useful even if everything works. P
 **Who sees it**
 - [ ] A non-administrator sees Everyone tiles after reloading DSM
 - [ ] A non-administrator doesn't see Only admins tiles
+- [ ] Delete an app, add another with the same name, then Undo: both are there, each with its own address
 - [ ] Hide removes a tile for everyone
 - [ ] Deleting a tile removes it for everyone after saving
 - [ ] Chosen people: only the chosen user (or a member of the chosen group) sees the tile after reloading DSM

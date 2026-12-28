@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -13,6 +14,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -587,6 +589,120 @@ class FetchTest(unittest.TestCase):
         self.assertTrue(core.check_address({"url": "http://127.0.0.1:%d/missing" % self.port})["reachable"])
         self.assertFalse(core.check_address({"url": "http://127.0.0.1:1/"})["reachable"])
         self.assertFalse(core.check_address({"url": "file:///etc/passwd"})["reachable"])
+
+    def raw_service(self, reply, tls=None):
+        """A one-answer service; an empty reply hangs up like Docker does for a stopped app."""
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(8)
+
+        def serve():
+            while True:
+                try:
+                    client, _ = listener.accept()
+                except OSError:
+                    return
+                try:
+                    if tls:
+                        client = tls.wrap_socket(client, server_side=True)
+                    if reply:
+                        client.recv(4096)
+                        client.sendall(reply)
+                except OSError:
+                    pass
+                finally:
+                    client.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return listener.getsockname()[1]
+
+    def own_certificate(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        cert, key = os.path.join(temp.name, "cert.pem"), os.path.join(temp.name, "key.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+                        "-days", "2", "-subj", "/CN=router"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        return context
+
+    def reachable(self, url):
+        return core.check_address({"url": url})["reachable"]
+
+    def test_a_router_that_redirects_to_its_own_certificate_responds(self):
+        secure = self.raw_service(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", self.own_certificate())
+        for target in ("https://127.0.0.1:%d/" % secure, "https://nowhere.invalid:8001/"):
+            port = self.raw_service(b"HTTP/1.1 302 Found\r\nLocation: " + target.encode() + b"\r\nContent-Length: 0\r\n\r\n")
+            self.assertTrue(self.reachable("http://127.0.0.1:%d" % port), target)
+        self.assertTrue(self.reachable("https://127.0.0.1:%d" % secure))
+        self.assertTrue(self.reachable("https://localhost.:%d" % secure))
+
+    def test_an_answer_that_is_not_http_counts(self):
+        self.assertTrue(self.reachable("http://127.0.0.1:%d" % self.raw_service(b"SSH-2.0-test\r\n")))
+
+    def test_a_port_that_hangs_up_or_has_no_https_does_not_respond(self):
+        self.assertFalse(self.reachable("http://127.0.0.1:%d" % self.raw_service(b"")))
+        self.assertFalse(self.reachable("https://127.0.0.1:%d" % self.raw_service(b"")))
+        self.assertFalse(self.reachable("https://127.0.0.1:%d" % self.port))
+
+    def test_a_port_that_is_not_a_web_page_gives_no_icon(self):
+        for reply in (b"SSH-2.0-test\r\n", b"HTTP/1.1 200 OK\r\n\r\n<![<![<!["):
+            port = self.raw_service(reply)
+            self.assertEqual(core.docker_icons({"ports": [port], "labels": {}})["results"], [])
+
+    def test_icons_follow_a_redirect_to_an_own_certificate(self):
+        secure = self.raw_service(b"HTTP/1.1 200 OK\r\n\r\n" + Handler.PNG, self.own_certificate())
+        port = self.raw_service(b"HTTP/1.1 302 Found\r\nLocation: https://127.0.0.1:%d/a.png\r\nContent-Length: 0\r\n\r\n" % secure)
+        self.assertTrue(core.fetch_image("http://127.0.0.1:%d/" % port).startswith("data:image/png"))
+
+    def test_a_certificate_is_checked_for_each_address(self):
+        secure = self.raw_service(b"HTTP/1.1 200 OK\r\n\r\n" + Handler.PNG, self.own_certificate())
+        with mock.patch.object(core, "_is_local_host", return_value=False), self.assertRaises(core.ApiError):
+            core.fetch_image("https://127.0.0.1:%d/" % secure)
+
+    def test_a_site_outside_cannot_point_at_the_local_network(self):
+        with mock.patch.object(core, "_on_local_network", side_effect=lambda host: host != "outside.example"):
+            self.assertFalse(core._may_lead_to("https://outside.example/", "http://192.168.1.1/reboot"))
+            self.assertTrue(core._may_lead_to("https://outside.example/", "https://outside.example/a.png"))
+            self.assertTrue(core._may_lead_to("http://192.168.1.2/", "http://192.168.1.1/a.png"))
+            with mock.patch.object(core, "_open", return_value=(b'<link rel="icon" href="http://192.168.1.1/reboot">', "https://outside.example/")):
+                self.assertEqual(core.page_icon_urls("https://outside.example/"), ["https://outside.example/favicon.ico"])
+        redirect = core._HttpOnlyRedirect()
+        with mock.patch.object(core, "_may_lead_to", return_value=False), self.assertRaises(core.ApiError):
+            redirect.redirect_request(core.urllib.request.Request("https://outside.example/"), None, 302, "", {}, "http://192.168.1.1/")
+
+    def test_label_icons_stay_local_until_online_search_is_on(self):
+        labels = {"icon": "https://93.184.216.34/a.png", "logo": "http://127.0.0.1:%d/a.png" % self.port}
+        with mock.patch.object(core, "_try_image", side_effect=lambda source, label, url: {"dataUrl": url}):
+            self.assertEqual([item["dataUrl"] for item in core.docker_icons({"labels": labels}, online=False)["results"]], [labels["logo"]])
+            self.assertEqual(len(core.docker_icons({"labels": labels}, online=True)["results"]), 2)
+
+    def test_undo_after_the_name_was_used_again(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        paths = core.Paths(os.path.join(temp.name, "target"), os.path.join(temp.name, "var"))
+        os.makedirs(paths.var)
+        core.save_app(paths, {"app": {"name": "Foo", "url": "http://10.0.0.1:1", "audience": "admins"}, "icons": ICONS})
+        core.delete_app(paths, {"key": "Foo"})
+        core.save_app(paths, {"app": {"name": "Foo", "url": "http://10.0.0.1:2", "audience": "everyone"}, "icons": ICONS})
+        core.undo_delete(paths)
+        links = core.build_links(core.load_state(paths))
+        self.assertEqual({key: link["audience"] for key, link in links.items()}, {"Foo": "everyone", "Foo2": "admins"})
+        self.assertNotIn("icons", os.listdir(os.path.join(paths.icons, "Foo")))
+        self.assertEqual(len(os.listdir(os.path.join(paths.icons, "Foo2"))), len(core.ICON_SIZES))
+
+    def test_addresses_are_readable_only_by_the_package(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        paths = core.Paths(os.path.join(temp.name, "target"), os.path.join(temp.name, "var"))
+        core._write_atomic(paths.state, b"{}")
+        core.save_state(paths, core.migrate({"apps": []}))
+        core.save_state(paths, core.load_state(paths))
+        core._write_atomic(os.path.join(paths.images, "cattport_16.png"), b"x")
+        core.publish(paths)
+        for path, mode in ((paths.state, 0o600), (paths.backup, 0o600), (paths.links, 0o600), (paths.config, 0o644)):
+            self.assertEqual(os.stat(path).st_mode & 0o777, mode, path)
 
     def test_redirect_cannot_leave_http(self):
         with self.assertRaises(core.ApiError):

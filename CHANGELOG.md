@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1
+
+Fixes and security improvements, recommended for everyone:
+
+- Routers and other devices with their own certificate no longer show a red dot by mistake
+- Slow services get more time to answer
+- Undo no longer mixes up two apps with the same name
+- Safer tile opening, icon search and storage of your app addresses
+
 ## 1.0.0
 
 The first stable release of Cattport.

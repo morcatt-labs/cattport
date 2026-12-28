@@ -4,6 +4,7 @@ import concurrent.futures
 import contextlib
 import fcntl
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -69,13 +70,18 @@ class Paths:
         self.links = os.path.join(self.var, "links.json")
 
 
-def _write_atomic(path, data):
+def _private_mode(folder):
+    """Owner only, where the owner is who runs this; otherwise the API and the start script could lock each other out."""
+    return 0o600 if os.stat(folder).st_uid == os.geteuid() else 0o644
+
+
+def _write_atomic(path, data, private=False):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-        os.chmod(tmp, 0o644)
+        os.chmod(tmp, _private_mode(os.path.dirname(path)) if private else 0o644)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
@@ -123,10 +129,11 @@ def save_state(paths, state):
     if os.path.exists(paths.state):
         try:
             _read_state(paths.state)
-            shutil.copyfile(paths.state, paths.backup)
+            with open(paths.state, "rb") as handle:
+                _write_atomic(paths.backup, handle.read(), private=True)
         except (OSError, ValueError):
             pass
-    _write_atomic(paths.state, json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8"))
+    _write_atomic(paths.state, json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8"), private=True)
 
 
 def make_key(name, taken):
@@ -320,10 +327,17 @@ def undo_delete(paths):
     app = state.pop("trash", None)
     if app is None:
         raise ApiError("app_gone")
+    if len(state["apps"]) >= MAX_APPS:
+        raise ApiError("too_many_apps")
+    # An app added since then may have taken the key; two apps with one key would share their address and who sees them.
+    app["key"] = make_key(app["key"], [item["key"] for item in state["apps"]])
     icons = os.path.join(_trash_path(paths), "icons")
     if os.path.isdir(icons):
         os.makedirs(paths.icons, exist_ok=True)
-        shutil.move(icons, os.path.join(paths.icons, app["key"]))
+        target = os.path.join(paths.icons, app["key"])
+        # Left over from an app that was never saved; moving onto it would nest the folders.
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.move(icons, target)
     state["apps"].append(app)
     save_state(paths, state)
     return public_state(paths, state)
@@ -531,7 +545,7 @@ def publish(paths, restarted=False):
             wanted.add(name)
             _write_atomic(os.path.join(paths.images, name), _icon_bytes(paths, app, size))
     config = build_config(state, version(paths))
-    _write_atomic(paths.links, json.dumps(build_links(state), ensure_ascii=False).encode("utf-8"))
+    _write_atomic(paths.links, json.dumps(build_links(state), ensure_ascii=False).encode("utf-8"), private=True)
     # Versions before 1.0.0 beta 4 kept the addresses where anyone could read them.
     with contextlib.suppress(FileNotFoundError):
         os.unlink(os.path.join(paths.ui, "links.json"))
@@ -630,38 +644,60 @@ def _is_local_host(host):
         address = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return address.is_private or address.is_loopback
+    return not address.is_global
+
+
+def _on_local_network(host):
+    """Also for names, by where they lead from this NAS."""
+    try:
+        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return False
+    return any(_is_local_host(item[4][0].split("%")[0]) for item in found)
+
+
+def _may_lead_to(source, target):
+    """A site on the internet must not be able to point the NAS at something on the local network."""
+    return not _on_local_network(urllib.parse.urlsplit(target).hostname) or _on_local_network(urllib.parse.urlsplit(source).hostname)
 
 
 class _HttpOnlyRedirect(urllib.request.HTTPRedirectHandler):
     """urllib also follows redirects to ftp://; a page must not be able to send us off the web."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if urllib.parse.urlsplit(newurl).scheme not in ("http", "https"):
+        if urllib.parse.urlsplit(newurl).scheme not in ("http", "https") or not _may_lead_to(req.full_url, newurl):
             raise ApiError("invalid_url")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class _LanCertificates(urllib.request.HTTPSHandler):
+    """LAN services usually have their own certificates. Decided for each address, so a redirect can't carry the exception outside."""
+
+    def https_open(self, req):
+        context = ssl.create_default_context()
+        if _is_local_host(urllib.parse.urlsplit(req.full_url).hostname):
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        return self.do_open(http.client.HTTPSConnection, req, context=context)
 
 
 def _open(url, limit):
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ApiError("invalid_url")
-    context = None
-    if parsed.scheme == "https":
-        context = ssl.create_default_context()
-        if _is_local_host(parsed.hostname):
-            # LAN services usually have their own certificates; only an image is read, and it is validated below.
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _HttpOnlyRedirect)
+    opener = urllib.request.build_opener(_LanCertificates, _HttpOnlyRedirect)
     # A service on this NAS answers quickly or not at all; a port that doesn't speak HTTPS would only hang.
     timeout = LOCAL_TIMEOUT if _is_local_host(parsed.hostname) else FETCH_TIMEOUT
-    with opener.open(request, timeout=timeout) as response:
-        body = response.read(limit + 1)
-        if len(body) > limit:
-            raise ApiError("image_too_large")
-        return body, response.geturl()
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            body = response.read(limit + 1)
+            if len(body) > limit:
+                raise ApiError("image_too_large")
+            return body, response.geturl()
+    except http.client.HTTPException as error:
+        # A port that speaks something else, like SSH or a database.
+        raise OSError("not http: %r" % (error,))
 
 
 def _sniff_image(body):
@@ -744,22 +780,52 @@ def service_status(paths, payload):
     """Whether each app's local address answers right now, checked from the NAS, all at once."""
     state = load_state(paths)
     apps = [app for app in state["apps"] if app["key"] in set(map(str, payload.get("keys") or []))] if payload.get("keys") else state["apps"]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
         answers = pool.map(lambda app: check_address({"url": app["url"]})["reachable"], apps)
         return {"status": {app["key"]: up for app, up in zip(apps, answers)}}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is already an answer; where it leads may not even be reachable from the NAS."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _tls_answered(error):
+    """A failed TLS handshake still means a live service, unless the port hung up or doesn't speak TLS at all."""
+    cause = error.reason if isinstance(error, urllib.error.URLError) else error
+    if not isinstance(cause, ssl.SSLError) or isinstance(cause, (ssl.SSLEOFError, ssl.SSLZeroReturnError)):
+        return False
+    return cause.reason is not None and cause.reason not in ("WRONG_VERSION_NUMBER", "RECORD_LAYER_FAILURE", "UNEXPECTED_EOF_WHILE_READING")
+
+
 def check_address(payload):
-    """Any answer counts, even an error page: the warning only means nothing is listening."""
+    """Any answer counts, even an error page, a redirect or an own certificate: down only means nothing answers."""
+    url = str(payload.get("url", ""))
     try:
-        _open(str(payload.get("url", "")), 1)
-    except urllib.error.HTTPError:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return {"reachable": False}
+        # Nothing from the answer is read or kept, so the certificate doesn't matter here.
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _NoRedirect)
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+        with opener.open(request, timeout=FETCH_TIMEOUT):
+            return {"reachable": True}
+    except urllib.error.HTTPError as error:
+        error.close()
         return {"reachable": True}
-    except ApiError as error:
-        return {"reachable": str(error) == "image_too_large"}
-    except (OSError, ValueError):
+    except http.client.RemoteDisconnected:
         return {"reachable": False}
-    return {"reachable": True}
+    except http.client.InvalidURL:
+        return {"reachable": False}
+    except http.client.HTTPException:
+        return {"reachable": True}
+    except (OSError, ValueError) as error:
+        return {"reachable": _tls_answered(error)}
 
 
 def fetch_image(url):
@@ -797,11 +863,20 @@ def page_icon_urls(page_url):
         body, base = _open(page_url, MAX_HTML_BYTES)
         parser = _IconLinks()
         parser.feed(body.decode("utf-8", "replace"))
-        candidates = [urllib.parse.urljoin(base, href) for _, href in sorted(parser.found, key=lambda x: x[0])]
-    except (ApiError, OSError, ValueError):
+        candidates = [urllib.parse.urljoin(base, href) for _, href in sorted(parser.found, key=lambda x: x[0])[:MAX_PAGE_ICONS]]
+        candidates = [url for url in candidates if _may_lead_to(base, url)]
+    # HTMLParser gives up on some broken markup with these.
+    except (ApiError, OSError, ValueError, AssertionError, NotImplementedError, AttributeError):
         pass
     candidates.append(urllib.parse.urljoin(base, "/favicon.ico"))
     return list(dict.fromkeys(candidates))
+
+
+def _host_of(url):
+    try:
+        return urllib.parse.urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
 
 
 def _try_image(source, label, url):
@@ -845,11 +920,11 @@ def _run(tasks):
         return unique
 
 
-def docker_icons(payload):
-    """Icons from a container: image labels, then the web page behind its published ports."""
+def docker_icons(payload, online=True):
+    """Icons from a container: image labels, then the web page behind its published ports. Labels may point outside only with online search on."""
     tasks = []
     for label, url in list((payload.get("labels") or {}).items())[:8]:
-        if str(url).startswith(("http://", "https://")):
+        if str(url).startswith(("http://", "https://")) and (online or _on_local_network(_host_of(str(url)))):
             tasks.append((_try_image, ("docker", label, str(url))))
     for port in list(payload.get("ports") or [])[:6]:
         if not isinstance(port, int) or not 1 <= port <= 65535:
@@ -922,7 +997,7 @@ def _dispatch(paths, action, payload):
     if action == "import":
         return import_data(paths, payload)
     if action == "docker_icons":
-        return docker_icons(payload)
+        return docker_icons(payload, load_state(paths)["settings"].get("online") is True)
     if action == "internet_icons":
         return internet_icons(paths, payload)
     if action == "check_address":

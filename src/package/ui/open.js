@@ -58,6 +58,8 @@
       show("open.failed");
       return;
     }
+    // The service opened next must not be able to send the DSM window to another page.
+    window.opener = null;
     if (result.success) { location.replace(destination(result.data)); return; }
     show({ session: "open.signIn", not_allowed: "open.denied", app_gone: "open.gone" }[result.error] || "open.failed");
   })();
